@@ -492,13 +492,16 @@ feature_cols = metadata["feature_cols"]
 seg_cols = metadata["seg_cols"]
 clip_bounds = metadata.get("feature_clip_bounds", {})
 trained_sklearn_version = metadata.get("sklearn_version")
+return_threshold = float(metadata.get("return_threshold", 0.5))
+clv_target_transform = metadata.get("clv_target_transform", "log1p")
+clv_use_raw_features = bool(metadata.get("clv_use_raw_features", False))
 segment_names = metadata.get(
     "segment_names",
     {
-        0: "Dormant / Churn-Prone Customers",
-        1: "High Return-Risk Customers",
-        2: "VIP / High-Value Customers",
-        3: "Regular Customers",
+        0: "Dormant / Churn-Prone Low Spenders",
+        1: "Regular / Moderate Customers",
+        2: "VIP High-Value Active Customers",
+        3: "High Return-Risk / Inactive Buyers",
     },
 )
 
@@ -731,11 +734,12 @@ if submitted:
     }
 
     try:
-        row = pd.DataFrame([customer_features]).reindex(columns=feature_cols)
-        if row.isna().any().any():
-            missing_cols = row.columns[row.isna().any()].tolist()
+        raw_row = pd.DataFrame([customer_features]).reindex(columns=feature_cols)
+        if raw_row.isna().any().any():
+            missing_cols = raw_row.columns[raw_row.isna().any()].tolist()
             raise ValueError(f"Feature mismatch. Missing or unmapped fields: {missing_cols}")
 
+        row = raw_row.copy()
         for col, bounds in clip_bounds.items():
             if col in row.columns:
                 row[col] = row[col].clip(
@@ -746,10 +750,14 @@ if submitted:
         churn_probability = positive_probability(models["churn"], row)
         cancellation_probability = positive_probability(models["return"], row)
         churn_prediction = int(models["churn"].predict(row)[0])
-        cancellation_prediction = int(models["return"].predict(row)[0])
+        cancellation_prediction = int(cancellation_probability >= return_threshold)
 
-        predicted_log_revenue = float(models["revenue"].predict(row)[0])
-        future_revenue_90d = float(np.expm1(max(predicted_log_revenue, 0.0)))
+        revenue_input = raw_row if clv_use_raw_features else row
+        predicted_revenue_raw = float(models["revenue"].predict(revenue_input)[0])
+        if clv_target_transform == "direct":
+            future_revenue_90d = max(predicted_revenue_raw, 0.0)
+        else:
+            future_revenue_90d = float(np.expm1(max(predicted_revenue_raw, 0.0)))
 
         segment_input = row.reindex(columns=seg_cols)
         if segment_input.isna().any().any():
@@ -883,9 +891,9 @@ if submitted:
     else:
         recommendation = {
             0: "Try a win-back offer or a relevant product bundle.",
-            1: "Review product fit, descriptions, quality, and delivery experience.",
+            1: "Use cross-selling and repeat-purchase reminders.",
             2: "Offer loyalty rewards, priority support, and exclusive access.",
-            3: "Use cross-selling and repeat-purchase reminders.",
+            3: "Review product fit, descriptions, quality, and delivery experience.",
         }.get(cluster_id, "Maintain engagement with relevant offers.")
         action_cls = "action-good"
         priority_badge_cls = "badge-good"
