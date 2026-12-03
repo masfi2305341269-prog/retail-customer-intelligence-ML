@@ -29,7 +29,7 @@ htmlcov/
 *.key
 *.crt
 
-# Raw customer datasets & archives (keep trained .joblib models tracked)
+# Raw customer datasets, notebooks, backups & archives (keep trained .joblib models tracked)
 *.csv
 *.tsv
 *.xlsx
@@ -40,6 +40,10 @@ htmlcov/
 *.sqlite
 *.sqlite3
 *.zip
+*.ipynb
+saved_models.zip
+saved_models_backup/
+saved_models_backup.zip
 data/
 datasets/
 raw_data/

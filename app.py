@@ -493,15 +493,25 @@ seg_cols = metadata["seg_cols"]
 clip_bounds = metadata.get("feature_clip_bounds", {})
 trained_sklearn_version = metadata.get("sklearn_version")
 return_threshold = float(metadata.get("return_threshold", 0.5))
+return_use_raw_features = bool(metadata.get("return_use_raw_features", False))
 clv_target_transform = metadata.get("clv_target_transform", "log1p")
 clv_use_raw_features = bool(metadata.get("clv_use_raw_features", False))
 segment_names = metadata.get(
     "segment_names",
     {
-        0: "Dormant / Churn-Prone Low Spenders",
+        0: "High Return-Risk / Inactive Buyers",
         1: "Regular / Moderate Customers",
         2: "VIP High-Value Active Customers",
-        3: "High Return-Risk / Inactive Buyers",
+        3: "Dormant / Churn-Prone Low Spenders",
+    },
+)
+segment_actions = metadata.get(
+    "segment_actions",
+    {
+        0: "Fulfillment & quality action: review product fit, descriptions, product quality and delivery expectations.",
+        1: "Growth action: use cross-selling, relevant recommendations and repeat-order reminders.",
+        2: "VIP action: provide loyalty rewards, priority support and exclusive offers.",
+        3: "Win-back action: offer a relevant promotion and encourage another purchase.",
     },
 )
 
@@ -747,8 +757,9 @@ if submitted:
                     upper=float(bounds["upper"]),
                 )
 
+        return_input = raw_row if return_use_raw_features else row
         churn_probability = positive_probability(models["churn"], row)
-        cancellation_probability = positive_probability(models["return"], row)
+        cancellation_probability = positive_probability(models["return"], return_input)
         churn_prediction = int(models["churn"].predict(row)[0])
         cancellation_prediction = int(cancellation_probability >= return_threshold)
 
@@ -784,9 +795,9 @@ if submitted:
 
     return_badge_cls = "badge-warn" if cancellation_prediction == 1 else "badge-good"
     return_status_text = (
-        "High future cancellation risk"
+        "Cancellation Risk Detected"
         if cancellation_prediction == 1
-        else "Low future cancellation risk"
+        else "Risk Not Flagged"
     )
 
     kpi1, kpi2, kpi3, kpi4 = st.columns(4, gap="medium")
@@ -821,6 +832,7 @@ if submitted:
                 </div>
                 <div>
                     <span class="kpi-badge {return_badge_cls}">{html.escape(return_status_text)}</span>
+                    <div class="kpi-submeta">Model threshold: {return_threshold:.0%}</div>
                 </div>
             </div>
             """,
@@ -828,7 +840,7 @@ if submitted:
         )
         st.progress(
             float(np.clip(cancellation_probability, 0.0, 1.0)),
-            text=f"Cancellation risk score: {cancellation_probability:.1%}",
+            text=f"Cancellation probability: {cancellation_probability:.1%}",
         )
 
     with kpi3:
@@ -867,37 +879,35 @@ if submitted:
 
     if churn_prediction == 1 and cancellation_prediction == 1:
         recommendation = (
-            "High priority: review the customer's recent experience and plan a "
-            "personalized retention action."
+            "Retention outreach and order-experience review recommended: address recent "
+            "purchase friction and follow up with a targeted retention offer."
         )
         action_cls = "action-risk"
         priority_badge_cls = "badge-risk"
-        priority_label = "Critical Retention & Quality Priority"
+        priority_label = "Retention & Fulfillment Review"
     elif churn_prediction == 1:
         recommendation = (
-            "Win-back action: offer a relevant promotion and encourage another purchase."
+            "Consider a targeted win-back campaign or relevant product recommendation "
+            "to encourage a repeat purchase."
         )
         action_cls = "action-warn"
         priority_badge_cls = "badge-warn"
-        priority_label = "Retention Priority"
+        priority_label = "Retention Opportunity"
     elif cancellation_prediction == 1:
         recommendation = (
-            "Cancellation prevention: review product descriptions, product quality, "
-            "and delivery expectations."
+            "Cancellation likelihood exceeds the baseline threshold: consider verifying "
+            "order expectations, product specifications, and delivery communication."
         )
         action_cls = "action-warn"
         priority_badge_cls = "badge-warn"
-        priority_label = "Fulfillment & Quality Priority"
+        priority_label = "Order & Fulfillment Review"
     else:
-        recommendation = {
-            0: "Try a win-back offer or a relevant product bundle.",
-            1: "Use cross-selling and repeat-purchase reminders.",
-            2: "Offer loyalty rewards, priority support, and exclusive access.",
-            3: "Review product fit, descriptions, quality, and delivery experience.",
-        }.get(cluster_id, "Maintain engagement with relevant offers.")
+        recommendation = segment_actions.get(
+            cluster_id, "Maintain standard customer engagement."
+        )
         action_cls = "action-good"
         priority_badge_cls = "badge-good"
-        priority_label = "Growth & Engagement Opportunity"
+        priority_label = "Engagement & Growth"
 
     st.markdown(
         f"""
